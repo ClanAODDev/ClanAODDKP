@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: ClanAOD DKP
+## Notes: Points-only DKP for ClanAOD in WoW Forever. No gold bidding.
+## Author: ClanAOD
+## Version: 0.5.0
+## SavedVariables: ClanAODDKPDB
+
+Core.lua
