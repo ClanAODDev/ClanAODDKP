@@ -40,3 +40,33 @@ HONEST LIMITS
 - Interface 16001 carried over. Sync best-effort, no server; export backups.
 - Professions/keys/attunements self-reported. Multiple-auctions flag is
   config only (one active auction at a time).
+
+INSTALL AND AUTO-UPDATE WITH WOWUP
+1. In WowUp, select the WoW Forever client (the `_forever_` folder).
+2. Get Addons -> Install from URL -> paste
+   https://github.com/ClanAODDev/ClanAODDKP
+3. WowUp installs the latest release and offers future versions as updates.
+Manual install: download the `ClanAODDKP-<version>-forever.zip` asset from the
+Releases page and unzip it into `_forever_\Interface\AddOns`. The folder must be
+named `ClanAODDKP` to match `ClanAODDKP.toc`.
+The addon also prints a chat notice when a guild member is running a newer version.
+
+RELEASING A NEW VERSION
+1. Merge your changes to `main` through a pull request.
+2. Tag the merge commit with the new version and push the tag:
+     git checkout main && git pull
+     git tag v0.6.2
+     git push origin v0.6.2
+3. The Release workflow (`.github/workflows/release.yml`) runs
+   BigWigsMods/packager and publishes a GitHub Release with
+   `ClanAODDKP-v0.6.2-forever.zip` and `release.json`. Check the Actions tab
+   if no release appears.
+4. WowUp users see the update after their next refresh.
+
+There is no version to edit in the code. The tag becomes `## Version` in
+`ClanAODDKP.toc`, and the addon reads it at load time. Running straight from a
+git checkout (no packager) reports the version as `dev` and never shows the
+newer-version notice.
+Use `vMAJOR.MINOR.PATCH` tags. The newer-version notice compares those numbers.
+Do not move or reuse a tag; publish a new patch version instead.
+`.pkgmeta` controls the zip contents (folder name, ignored files).
