@@ -78,3 +78,10 @@ authorization, snapshots, loot and bids, malformed messages, slash commands and
 version handling. The Test workflow runs it, plus a `luac5.1 -p` syntax check,
 on every pull request and on pushes to `main`. In-game behavior (UI, real
 guild sync) still needs a manual check.
+
+ICON AND REPO IMAGES
+`icon.tga` (64x64) is the addon icon: the AddOn List entry and the minimap button.
+`assets/social-preview.png` (1280x640) and `assets/avatar.png` (512x512) are for the
+GitHub repo. GitHub has no API for these: upload the social preview under
+Settings -> General -> Social preview, and the avatar wherever it is needed
+(organization or profile settings).
