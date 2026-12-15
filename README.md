@@ -70,3 +70,11 @@ newer-version notice.
 Use `vMAJOR.MINOR.PATCH` tags. The newer-version notice compares those numbers.
 Do not move or reuse a tag; publish a new patch version instead.
 `.pkgmeta` controls the zip contents (folder name, ignored files).
+
+TESTS
+`lua5.1 tests/run.lua Core.lua` runs the suite against stubbed WoW APIs (needs
+only Lua 5.1; on Ubuntu `sudo apt install lua5.1`). It covers sync
+authorization, snapshots, loot and bids, malformed messages, slash commands and
+version handling. The Test workflow runs it, plus a `luac5.1 -p` syntax check,
+on every pull request and on pushes to `main`. In-game behavior (UI, real
+guild sync) still needs a manual check.
