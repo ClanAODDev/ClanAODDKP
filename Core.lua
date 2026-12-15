@@ -866,8 +866,8 @@ local function Toggle() if not frame then BuildFrame() end
   if frame:IsShown() then frame:Hide() else frame:Show(); ClanAODDKP_Refresh() end end
 local function BuildMinimap()
   local btn=CreateFrame("Button","ClanAODDKPMinimap",Minimap); btn:SetSize(32,32); btn:SetFrameStrata("MEDIUM")
-  local icon=btn:CreateTexture(nil,"BACKGROUND"); icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
-  icon:SetSize(20,20); icon:SetPoint("CENTER"); icon:SetVertexColor(1,0.35,0.35)
+  local icon=btn:CreateTexture(nil,"BACKGROUND"); icon:SetTexture("Interface\\AddOns\\"..ADDON.."\\icon")
+  icon:SetSize(20,20); icon:SetPoint("CENTER")
   local border=btn:CreateTexture(nil,"OVERLAY"); border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
   border:SetSize(54,54); border:SetPoint("TOPLEFT")
   local function Place() local a=math.rad(db.minimap.angle or 220)

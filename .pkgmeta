@@ -3,3 +3,5 @@ package-as: ClanAODDKP
 ignore:
   - README.md
   - .github
+  - tests
+  - assets
