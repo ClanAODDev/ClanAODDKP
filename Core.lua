@@ -1,10 +1,17 @@
--- ClanAOD DKP v0.6.1 -- WoW Forever. Points only. No gold bidding, ever.
+-- ClanAOD DKP -- WoW Forever. Points only. No gold bidding, ever.
 -- Features: attendance+core availability, GM cap, MS/OS/Special, loot interest,
 -- permanent loot history+search, full point history w/ reasons, raid planner/
 -- signups, bench priority (standby = NO points, +priority; playing resets),
 -- roster+alt directory, professions, keys/attunements/readiness,
 -- guild sync (addon comms, revisioned ops, chunked snapshot), GM permissions.
-local ADDON, PREFIX, VERSION = "ClanAODDKP", "AODDKP", "0.6.1"
+local ADDON, PREFIX = "ClanAODDKP", "AODDKP"
+local function ReadVersion()
+  local getMetadata=(C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local raw=getMetadata and getMetadata(ADDON,"Version") or ""
+  local clean=raw:gsub("^v","")
+  if clean:match("^%d+%.%d+") then return clean end
+  return "dev" end
+local VERSION=ReadVersion()
 local footerText=nil
 local RED, DARK = {0.72,0.08,0.10}, {0.05,0.05,0.06,0.95}
 local db, frame, content, currentTab, activeLoot = nil, nil, nil, "Standings", nil
@@ -1034,6 +1041,23 @@ local function ApplySnapshotSection(sec,decoded,sender)
          and (not gmConfigKeys[key] or senderIsGM) then db.config[key]=value end end
   end
 end
+local function ParseVersion(text)
+  if not IsStr(text,20) then return nil end
+  local major,minor,patch=text:match("^v?(%d+)%.(%d+)%.?(%d*)")
+  if not major then return nil end
+  return tonumber(major),tonumber(minor),tonumber(patch) or 0 end
+local function IsNewerVersion(theirs,mine)
+  local a1,a2,a3=ParseVersion(theirs)
+  local b1,b2,b3=ParseVersion(mine)
+  if not a1 or not b1 then return false end
+  if a1~=b1 then return a1>b1 end
+  if a2~=b2 then return a2>b2 end
+  return a3>b3 end
+local updateNoticeShown=false
+local function NoticeNewerVersion(theirs)
+  if updateNoticeShown or not IsNewerVersion(theirs,VERSION) then return end
+  updateNoticeShown=true
+  Print("A newer version ("..theirs..") is available. Update with WowUp or download it from https://github.com/ClanAODDev/ClanAODDKP/releases") end
 local function HandleAddonMessage(text,channel,sender)
   if type(text)~="string" or type(sender)~="string" then return end
   if channel~="GUILD" and channel~="WHISPER" then return end
@@ -1056,6 +1080,7 @@ local function HandleAddonMessage(text,channel,sender)
       local payload=StoreChunk(chunks,from.."|"..parts[2],tonumber(parts[3]),tonumber(parts[4]),parts[5],24)
       if payload then ApplyOp(decode(payload),true,from) end end
   elseif kind=="HELLO" then
+    NoticeNewerVersion(parts[2])
     local theirRev=tonumber(parts[3]) or 0
     if theirRev<(db.revision or 0) then
       if IsInGuild() and IsOfficer() and not Throttled(from.."|HELLO",30) then
