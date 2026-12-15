@@ -267,6 +267,13 @@ do
   check("dev builds never show the notice", not development.chat():find("newer version", 1, true))
 end
 
+print("-- window")
+do
+  local c = newClient()
+  check("the window builds and opens without errors", pcall(c.slash, "show"))
+  check("opening the loot tab does not raise errors", pcall(c.slash, "loot [Test Item]"))
+end
+
 print(string.format("\n%d checks, %d failed", total, failures))
 if failures > 0 then
   error(failures .. " test(s) failed")
