@@ -1,10 +1,10 @@
--- ClanAOD DKP v0.6.0 -- WoW Forever. Points only. No gold bidding, ever.
+-- ClanAOD DKP v0.6.1 -- WoW Forever. Points only. No gold bidding, ever.
 -- Features: attendance+core availability, GM cap, MS/OS/Special, loot interest,
 -- permanent loot history+search, full point history w/ reasons, raid planner/
 -- signups, bench priority (standby = NO points, +priority; playing resets),
 -- roster+alt directory, professions, keys/attunements/readiness,
 -- guild sync (addon comms, revisioned ops, chunked snapshot), GM permissions.
-local ADDON, PREFIX, VERSION = "ClanAODDKP", "AODDKP", "0.6.0"
+local ADDON, PREFIX, VERSION = "ClanAODDKP", "AODDKP", "0.6.1"
 local footerText=nil
 local RED, DARK = {0.72,0.08,0.10}, {0.05,0.05,0.06,0.95}
 local db, frame, content, currentTab, activeLoot = nil, nil, nil, "Standings", nil
