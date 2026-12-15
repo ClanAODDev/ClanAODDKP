@@ -499,7 +499,7 @@ local function ShowLoot()
   postInt:SetScript("OnClick",function()
     HandleSlash("interest "..(intBox:GetText() or "").." "..bidKind) end)
   Place(MakeLabel(content,"Shift-click an item to link it into a box.",
-    11,0.65,0.65,0.65),content,506,iy-5,180)
+    11,0.65,0.65,0.65),content,80,iy-28,500)
   -- bids + interest list
   local child=ScrollArea(226); local cy=0
   cy=SectionTitle(child,cy,"BIDS")
@@ -648,8 +648,8 @@ local function ShowAdmin()
     {"Boss kill","boss",1,false},{"First kill","firstkill",1,false},
     {"Officer rank <=","officerRank",1,true}}
   for i,r in ipairs(rows) do Stepper(left,10,-36-(i-1)*28,r[1],r[2],r[3],r[4]) end
-  Place(MakeLabel(left,"OS pays "..c.osCostPct.."% - Special pays "..c.specialCostPct..
-    "% - Bench: standby = NO points, +priority",11,0.75,0.75,0.75),left,10,-292,320)
+  Place(MakeLabel(left,"OS pays "..c.osCostPct.."% - Special pays "..c.specialCostPct.."%",
+    11,0.75,0.75,0.75),left,10,-286,310)
   -- right column: actions
   local right=CreateFrame("Frame",nil,content); right:SetPoint("TOPLEFT",338,-48)
   right:SetPoint("TOPRIGHT",-8,-48); right:SetHeight(300); Solid(right,0.09,0.09,0.11,1)
@@ -658,7 +658,7 @@ local function ShowAdmin()
   Place(MakeLabel(right,"Amount",11,0.75,0.75,0.75),right,150,-32,70)
   local nameBox=MakeEdit(right,132,""); nameBox:SetPoint("TOPLEFT",right,"TOPLEFT",10,-48)
   local amtBox=MakeEdit(right,64,"10"); amtBox:SetPoint("TOPLEFT",right,"TOPLEFT",150,-48)
-  local reasonBox=MakeEdit(right,300,"Raid attendance",true); reasonBox:SetPoint("TOPLEFT",right,"TOPLEFT",10,-78)
+  local reasonBox=MakeEdit(right,278,"Raid attendance",true); reasonBox:SetPoint("TOPLEFT",right,"TOPLEFT",10,-78)
   local award=MakeButton(right,"Award",100,26,true); award:SetPoint("TOPLEFT",right,"TOPLEFT",10,-108)
   award:SetScript("OnClick",function() HandleSlash("award "..(nameBox:GetText() or "").." "..
     (amtBox:GetText() or "").." "..(reasonBox:GetText() or "")) end)
@@ -666,13 +666,13 @@ local function ShowAdmin()
   deduct:SetScript("OnClick",function() HandleSlash("deduct "..(nameBox:GetText() or "").." "..
     (amtBox:GetText() or "").." "..(reasonBox:GetText() or "")) end)
   Place(MakeLabel(right,"RAID NIGHT",13,1,0.45,0.45),right,10,-148,200)
-  local raidBox=MakeEdit(right,180,"Molten Core"); raidBox:SetPoint("TOPLEFT",right,"TOPLEFT",10,-170)
-  local post=MakeButton(right,"Post Attendance",130,26,true); post:SetPoint("TOPLEFT",right,"TOPLEFT",198,-170)
+  local raidBox=MakeEdit(right,140,"Molten Core"); raidBox:SetPoint("TOPLEFT",right,"TOPLEFT",10,-170)
+  local post=MakeButton(right,"Post Attendance",120,26,true); post:SetPoint("TOPLEFT",right,"TOPLEFT",158,-170)
   post:SetScript("OnClick",function() HandleSlash("raid "..(raidBox:GetText() or "")) end)
-  local sbBox=MakeEdit(right,180,""); sbBox:SetPoint("TOPLEFT",right,"TOPLEFT",10,-204)
-  local sb=MakeButton(right,"Confirm Standby",130,26); sb:SetPoint("TOPLEFT",right,"TOPLEFT",198,-204)
+  local sbBox=MakeEdit(right,140,""); sbBox:SetPoint("TOPLEFT",right,"TOPLEFT",10,-204)
+  local sb=MakeButton(right,"Confirm Standby",120,26); sb:SetPoint("TOPLEFT",right,"TOPLEFT",158,-204)
   sb:SetScript("OnClick",function() HandleSlash("standby "..(sbBox:GetText() or "")) end)
-  Place(MakeLabel(right,"Standby name above - no points, +bench priority",11,0.75,0.75,0.75),right,10,-236,320)
+  Place(MakeLabel(right,"Standby: no points, +bench priority",11,0.75,0.75,0.75),right,10,-236,278)
   -- bottom action bar
   local actions={{"Apply Decay","decay",true},{"Export Standings","export",false},
     {"Sync Now","sync",false},{"Import Roster","importroster",false}}
@@ -813,17 +813,17 @@ local function BuildFrame()
   local lockCb=CreateFrame("CheckButton",nil,frame,"UICheckButtonTemplate")
   lockCb:SetSize(24,24); lockCb:SetPoint("TOPLEFT",frame,"TOPLEFT",664,-19)
   lockCb:SetChecked(db.config.lockWindow and true or false)
-  Place(MakeLabel(frame,"Lock",12,0.93,0.91,0.87),frame,690,-25,42)
+  Place(MakeLabel(header,"Lock",12,0.93,0.91,0.87),header,676,-13,42)
   lockCb:SetScript("OnClick",function(self) db.config.lockWindow=self:GetChecked() and true or false
     frame:SetMovable(not db.config.lockWindow) end)
   local showCb=CreateFrame("CheckButton",nil,frame,"UICheckButtonTemplate")
   showCb:SetSize(24,24); showCb:SetPoint("TOPLEFT",frame,"TOPLEFT",738,-19)
   showCb:SetChecked(db.config.showMinimap~=false)
-  Place(MakeLabel(frame,"Show",12,0.93,0.91,0.87),frame,764,-25,42)
+  Place(MakeLabel(header,"Show",12,0.93,0.91,0.87),header,750,-13,42)
   showCb:SetScript("OnClick",function(self) local v=self:GetChecked() and true or false
     db.config.showMinimap=v
     if ClanAODDKPMinimap then if v then ClanAODDKPMinimap:Show() else ClanAODDKPMinimap:Hide() end end end)
-  local ver=MakeLabel(frame,"v"..VERSION,11,0.75,0.75,0.75); Place(ver,frame,812,-25,62); ver:SetJustifyH("RIGHT")
+  local ver=MakeLabel(header,"v"..VERSION,11,0.75,0.75,0.75); Place(ver,header,798,-13,62); ver:SetJustifyH("RIGHT")
   -- Left sidebar inset
   local side=Inset(frame,18,-58,196,482)
   local y=-12
