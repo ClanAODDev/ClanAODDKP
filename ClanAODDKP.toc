@@ -2,7 +2,7 @@
 ## Title: ClanAOD DKP
 ## Notes: Points-only DKP for ClanAOD in WoW Forever. No gold bidding.
 ## Author: ClanAOD
-## Version: 0.6.0
+## Version: @project-version@
 ## SavedVariables: ClanAODDKPDB
 
 Core.lua
