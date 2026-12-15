@@ -23,7 +23,11 @@ local defaults = {
 }
 local function Print(m) DEFAULT_CHAT_FRAME:AddMessage("|cffc41e24ClanAOD DKP|r: "..tostring(m)) end
 local function Me() return UnitName("player") end
-local function CapName(n) if not n or n=="" then return nil end n=n:match("^[^%-]+") return n:sub(1,1):upper()..n:sub(2) end
+local function CapName(n)
+  if type(n)~="string" or n=="" then return nil end
+  local base=n:match("^[^%-]+")
+  if not base then return nil end
+  return base:sub(1,1):upper()..base:sub(2) end
 local function Now() return time() end
 local function GuildRankOf(name)
   if not IsInGuild() then return nil end
@@ -33,10 +37,13 @@ end
 local function IsGM() if not IsInGuild() then return true end local _,_,r=GetGuildInfo("player") return r==0 end
 local function IsOfficer(name)
   if not IsInGuild() then return true end
-  local r = name and GuildRankOf(name) or select(3,GetGuildInfo("player"))
+  local r
+  if name then r=GuildRankOf(name) else r=select(3,GetGuildInfo("player")) end
   if r==nil then return false end
   return r <= (db and db.config.officerRank or 2)
 end
+local function SenderIsOfficer(sender) return IsInGuild() and IsOfficer(sender) and true or false end
+local function SenderIsGM(sender) return IsInGuild() and GuildRankOf(sender)==0 end
 -- ---------- serialization (for sync; strings/numbers/bools/tables) ----------
 local function esc(s) return (tostring(s):gsub("[%%%z\1-\31|~]",function(c) return string.format("%%%02X",c:byte()) end)) end
 local function unesc(s) return (tostring(s):gsub("%%(%x%x)",function(h) return string.char(tonumber(h,16)) end)) end
@@ -46,19 +53,22 @@ encode=function(v) local t=type(v)
   elseif t=="string" then return "s"..esc(v) elseif t=="table" then local p={}
     for k,val in pairs(v) do p[#p+1]=encode(k).."~"..encode(val) end
     return "t"..table.concat(p,"|") end return "s" end
+local MAX_DECODE_DEPTH,MAX_DECODE_ENTRIES=3,2000
 local decode
-decode=function(s) if not s or s=="" then return nil end local tag,rest=s:sub(1,1),s:sub(2)
+decode=function(s,depth) depth=depth or 0
+  if type(s)~="string" or s=="" or depth>MAX_DECODE_DEPTH then return nil end
+  local tag,rest=s:sub(1,1),s:sub(2)
   if tag=="n" then return tonumber(rest) elseif tag=="b" then return rest=="1"
   elseif tag=="s" then return unesc(rest) elseif tag=="t" then local out={}
     if rest=="" then return out end
-    -- split top-level | respecting nested t... (nesting uses same sep; use depth via ~ pairs)
-    local parts,depth,cur={},0,""
-    -- Tables encoded flat only for our payloads (no nested tables except snapshot handled by chunking flat sections)
-    for part in (rest.."|"):gmatch("(.-)|") do parts[#parts+1]=part end
-    for _,part in ipairs(parts) do local k,v=part:match("^(.-)~(.*)$")
-      if k then out[decode(k)]=decode(v) end end
+    local count=0
+    for part in (rest.."|"):gmatch("(.-)|") do
+      count=count+1
+      if count>MAX_DECODE_ENTRIES then return nil end
+      local k,v=part:match("^(.-)~(.*)$")
+      if k then local dk,dv=decode(k,depth+1),decode(v,depth+1)
+        if dk~=nil and dk==dk and dv~=nil then out[dk]=dv end end end
     return out end end
--- NOTE: encode/decode support flat tables; nested data syncs section-by-section (see snapshot).
 local function Send(msg,channel)
   if not (db and db.config.syncEnabled) then return end
   if C_ChatInfo and C_ChatInfo.SendAddonMessage then
@@ -82,14 +92,80 @@ local function NewOp(kind,data)
   return op
 end
 local chunks={}
-local function ApplyOp(op,remote)
-  if not op or not op.id or db.seenOps[op.id] and remote then return false end
+local function IsStr(v,max) return type(v)=="string" and #v<=max end
+local function IsNum(v,lo,hi) return type(v)=="number" and v==v and v>=lo and v<=hi end
+local function IsName(v) return IsStr(v,24) and v~="" and not v:find("[|%c]") end
+local lootKinds={ms=true,os=true,special=true}
+local configRanges={raid={0,100},ontime={0,100},boss={0,100},firstkill={0,100},minbid={1,1000},
+  increment={1,1000},cap={50,10000},decay={0,100},officerRank={0,9},osCostPct={0,100},
+  specialCostPct={0,100},benchPriorityGain={0,10},auctionTimeout={5,300},countdownAnnounce={1,60},uiScale={70,130}}
+local configBooleans={allowTrialBid=true,syncEnabled=true,announceStart=true,announceBids=true,
+  autoAward=true,multipleAuctions=true,allowMS=true,allowOS=true,allowSpecial=true,notifyBid=true,
+  notifyAward=true,notifySignup=true,showMinimap=true,lockWindow=true}
+local localConfigKeys={uiScale=true,syncEnabled=true,showMinimap=true,lockWindow=true,notifyBid=true,
+  notifyAward=true,notifySignup=true,profileName=true}
+local gmConfigKeys={cap=true,officerRank=true}
+local function ValidConfigValue(key,value)
+  local range=configRanges[key]
+  if range then return IsNum(value,range[1],range[2]) end
+  if configBooleans[key] then return type(value)=="boolean" end
+  return false end
+local rosterFields={core="boolean",available="string",main="string",prof1="string",prof2="string",
+  prof1Skill="number",prof2Skill="number",keys="string",attunements="string",ready="string"}
+local function ValidRosterField(field,value)
+  local expected=rosterFields[field]
+  if expected==nil or expected~=type(value) then return false end
+  if expected=="string" then return #value<=250 end
+  if expected=="number" then return IsNum(value,0,1000) end
+  return true end
+local opValidators={
+  adjust=function(o) return IsName(o.name) and IsNum(o.delta,-10000,10000) and (o.reason==nil or IsStr(o.reason,200)) end,
+  decay=function(o) return o.pct==nil or IsNum(o.pct,0,100) end,
+  config=function(o) return IsStr(o.key,32) and not localConfigKeys[o.key] and ValidConfigValue(o.key,o.value) end,
+  lootAward=function(o) return IsStr(o.item,600) and IsName(o.winner) and IsNum(o.cost,0,10000)
+    and lootKinds[o.lootKind]==true and (o.raid==nil or IsStr(o.raid,100)) end,
+  attendance=function(o) return IsStr(o.raid,100) and IsStr(o.present,2000) and (o.standby==nil or IsStr(o.standby,2000)) end,
+  bench=function(o) return IsName(o.name) and (o.action=="standby" or o.action=="played") end,
+  eventCreate=function(o) return IsStr(o.eventId,32) and IsStr(o.title,100) and IsStr(o.when,40) end,
+  signup=function(o) return IsStr(o.eventId,32) and IsName(o.name) and (o.status=="yes" or o.status=="standby" or o.status=="no") end,
+  interest=function(o) return IsName(o.name) and IsStr(o.item,600) and lootKinds[o.lootKind]==true and (o.note==nil or IsStr(o.note,200)) end,
+  interestResp=function(o) return IsStr(o.interestId,96) and (o.status=="accepted" or o.status=="declined") end,
+  roster=function(o) return IsName(o.name) end,
+}
+local officerOnlyKinds={adjust=true,lootAward=true,config=true,decay=true,attendance=true,eventCreate=true,interestResp=true}
+local function OpAuthorized(op,sender)
+  local officer=SenderIsOfficer(sender)
+  if officerOnlyKinds[op.kind] then
+    if not officer then return false end
+    if op.kind=="config" and gmConfigKeys[op.key] then return SenderIsGM(sender) and true or false end
+    return true end
+  if officer then return true end
+  local own=CapName(op.name)==CapName(sender)
+  if op.kind=="bench" then return own and op.action=="standby" end
+  if op.kind=="roster" then return own and op.core==nil end
+  if op.kind=="signup" or op.kind=="interest" then return own end
+  return false end
+local function SanitizeOp(raw)
+  if type(raw)~="table" then return nil end
+  local op={}
+  for key,value in pairs(raw) do
+    local vt=type(value)
+    if type(key)=="string" and #key<=32
+       and ((vt=="number" and value==value) or vt=="boolean" or (vt=="string" and #value<=2000)) then op[key]=value end end
+  return op end
+local function ApplyOp(op,remote,sender)
+  if type(op)~="table" or op.id==nil then return false end
   if remote then
-    -- Only officers may mutate points/loot/config; anyone may signup/interest/self-report.
-    local officerKinds={adjust=true,lootAward=true,config=true,decay=true,attendance=true,bench=true,interestResp=true,eventCreate=true}
-    if officerKinds[op.kind] and not IsOfficer(op.actor) then return false end
+    op=SanitizeOp(op)
+    if not op or not IsStr(op.id,96) or not IsStr(op.kind,32) or db.seenOps[op.id] then return false end
+    local validate=opValidators[op.kind]
+    if not sender or not validate or not validate(op) or not OpAuthorized(op,sender) then return false end
+    local officer=SenderIsOfficer(sender)
+    if not officer or not IsName(op.actor) then op.actor=CapName(sender) end
+    if not IsNum(op.time,0,2147483647) then op.time=Now() end
     db.seenOps[op.id]=true; table.insert(db.ops,op)
-    if (op.rev or 0)>(db.revision or 0) then db.revision=op.rev end
+    while #db.ops>1000 do table.remove(db.ops,1) end
+    if officer and IsNum(op.rev,0,2147483647) and op.rev>(db.revision or 0) then db.revision=op.rev end
   end
   local k=op.kind
   if k=="adjust" then local name=CapName(op.name); if name then
@@ -99,7 +175,7 @@ local function ApplyOp(op,remote)
   elseif k=="decay" then for name,bal in pairs(db.points) do
       db.points[name]=math.floor(bal*(100-(op.pct or db.config.decay))/100) end
     table.insert(db.history,1,{time=op.time,name="-",delta=0,reason="Decay "..(op.pct or db.config.decay).."%",by=op.actor})
-  elseif k=="config" then if op.key and db.config[op.key]~=nil then db.config[op.key]=op.value end
+  elseif k=="config" then if type(op.key)=="string" and ValidConfigValue(op.key,op.value) then db.config[op.key]=op.value end
   elseif k=="lootAward" then table.insert(db.lootHistory,1,{time=op.time,item=op.item,winner=op.winner,
       cost=op.cost,kind=op.lootKind,raid=op.raid or "",by=op.actor})
   elseif k=="attendance" then table.insert(db.attendance,1,{time=op.time,raid=op.raid,present=op.present,standby=op.standby,by=op.actor})
@@ -112,9 +188,10 @@ local function ApplyOp(op,remote)
   elseif k=="signup" then local e=db.events[op.eventId]; if e then e.signups[CapName(op.name) or op.name]=op.status end
   elseif k=="interest" then table.insert(db.interest,1,{id=op.id,time=op.time,name=op.name,item=op.item,
       kind=op.lootKind,note=op.note or "",status="pending"})
+    while #db.interest>500 do table.remove(db.interest) end
   elseif k=="interestResp" then for _,it in ipairs(db.interest) do if it.id==op.interestId then it.status=op.status end end
   elseif k=="roster" then local name=CapName(op.name); if name then db.roster[name]=db.roster[name] or {}
-      for f,v in pairs(op) do if f~="id" and f~="kind" and f~="rev" and f~="time" and f~="actor" and f~="name" then db.roster[name][f]=v end end end
+      for f,v in pairs(op) do if ValidRosterField(f,v) then db.roster[name][f]=v end end end
   end
   if frame and frame:IsShown() then ClanAODDKP_Refresh() end
   return true
@@ -813,7 +890,9 @@ HandleSlash=function(msg)
     if key=="cap" or key=="officerRank" then if not IsGM() then Print("GM only for cap/permissions.") return end
     elseif not NeedOfficer() then return end
     local num=tonumber(val); if val=="true" then val=true elseif val=="false" then val=false end
-    Mutate("config",{key=key,value=num~=nil and num or val})
+    local value=num~=nil and num or val
+    if not ValidConfigValue(key,value) then Print("Invalid value for "..key) return end
+    Mutate("config",{key=key,value=value})
     Print("Set "..key.." = "..tostring(db.config[key])); ClanAODDKP_Refresh()
   elseif cmd=="raid" then if not NeedOfficer() then return end
     local n=GetNumGroupMembers(); if n==0 then Print("Not in a group.") return end
@@ -920,10 +999,86 @@ HandleSlash=function(msg)
   else Print("Commands: show search award deduct set raid standby loot bid awardloot interest event signup core avail alt prof keys attune ready importroster decay sync export") end
 end
 -- ---------- events / comms ----------
+local lastReply={}
+local function Throttled(key,seconds)
+  local now=GetTime()
+  if lastReply[key] and now-lastReply[key]<seconds then return true end
+  lastReply[key]=now
+  return false end
+local function CountKeys(t) local c=0 for _ in pairs(t) do c=c+1 end return c end
+local function PurgeBuffers(buffers)
+  local now=GetTime()
+  for key,buf in pairs(buffers) do if now-buf.started>120 then buffers[key]=nil end end end
+local function StoreChunk(buffers,key,i,n,data,maxChunks)
+  if not IsNum(n,1,maxChunks) or not IsNum(i,1,n) or i~=math.floor(i) or n~=math.floor(n) or not IsStr(data,255) then return nil end
+  PurgeBuffers(buffers)
+  local buf=buffers[key]
+  if not buf then
+    if CountKeys(buffers)>=16 then return nil end
+    buf={started=GetTime(),n=n,parts={},got=0}; buffers[key]=buf end
+  if buf.n~=n then buffers[key]=nil return nil end
+  if buf.parts[i]==nil then buf.parts[i]=data; buf.got=buf.got+1 end
+  if buf.got<n then return nil end
+  buffers[key]=nil
+  return table.concat(buf.parts,"",1,n) end
+local function ApplySnapshotSection(sec,decoded,sender)
+  if sec=="points" then
+    local points={}
+    for name,balance in pairs(decoded) do
+      if IsName(name) and CapName(name)==name and IsNum(balance,0,10000) then points[name]=math.floor(balance) end end
+    db.points=points
+  elseif sec=="config" then
+    local senderIsGM=SenderIsGM(sender)
+    for key,value in pairs(decoded) do
+      if type(key)=="string" and not localConfigKeys[key] and ValidConfigValue(key,value)
+         and (not gmConfigKeys[key] or senderIsGM) then db.config[key]=value end end
+  end
+end
+local function HandleAddonMessage(text,channel,sender)
+  if type(text)~="string" or type(sender)~="string" then return end
+  if channel~="GUILD" and channel~="WHISPER" then return end
+  local from=CapName(sender)
+  if not from or from==Me() then return end
+  local parts={} for p in (text.."\t"):gmatch("(.-)\t") do parts[#parts+1]=p end
+  local kind=parts[1]
+  if kind=="BID" then
+    local amount=tonumber(parts[3])
+    local bidKind=lootKinds[parts[4]] and parts[4] or "ms"
+    if activeLoot and IsNum(amount,0,10000) and amount<=(db.points[from] or 0) then
+      activeLoot.bids[from]={amount=amount,kind=bidKind}; ClanAODDKP_Refresh() end
+  elseif kind=="LOOT" then
+    local item=unesc(parts[2] or "")
+    if SenderIsOfficer(from) and item~="" and IsStr(item,600) then
+      activeLoot={item=item,bids={}}; Print("Bidding open: "..item) end
+  elseif kind=="OP" then ApplyOp(decode(parts[2]),true,from)
+  elseif kind=="OPC" then
+    if IsStr(parts[2],96) then
+      local payload=StoreChunk(chunks,from.."|"..parts[2],tonumber(parts[3]),tonumber(parts[4]),parts[5],24)
+      if payload then ApplyOp(decode(payload),true,from) end end
+  elseif kind=="HELLO" then
+    local theirRev=tonumber(parts[3]) or 0
+    if theirRev<(db.revision or 0) then
+      if IsInGuild() and IsOfficer() and not Throttled(from.."|HELLO",30) then
+        for _,op in ipairs(db.ops) do if (op.rev or 0)>theirRev then local p=encode(op)
+          if #p<=240 then Send("OP\t"..p) end end end
+        SendSnapshot() end
+    elseif theirRev>(db.revision or 0) and SenderIsOfficer(from) then Send("REQ\t"..(db.revision or 0)) end
+  elseif kind=="REQ" then
+    if IsInGuild() and IsOfficer() and not Throttled(from.."|REQ",30) then SendSnapshot() end
+  elseif kind=="SNAP" then
+    local sec,rev=parts[2],tonumber(parts[3])
+    if (sec=="points" or sec=="config") and IsNum(rev,0,2147483647) and rev>=(db.revision or 0) and SenderIsOfficer(from) then
+      local payload=StoreChunk(snapBuf,from.."|"..sec.."|"..rev,tonumber(parts[4]),tonumber(parts[5]),parts[6],120)
+      if payload then
+        local decoded=decode(payload)
+        if type(decoded)=="table" then ApplySnapshotSection(sec,decoded,from); db.revision=rev end
+        ClanAODDKP_Refresh() end end
+  end
+end
 local listener=CreateFrame("Frame")
 listener:RegisterEvent("ADDON_LOADED"); listener:RegisterEvent("CHAT_MSG_ADDON")
 listener:RegisterEvent("PLAYER_ENTERING_WORLD"); listener:RegisterEvent("GUILD_ROSTER_UPDATE")
-listener:SetScript("OnEvent",function(_,event,arg1,arg2,_,sender)
+listener:SetScript("OnEvent",function(_,event,arg1,arg2,channel,sender)
   if event=="ADDON_LOADED" and arg1==ADDON then
     ClanAODDKPDB=ClanAODDKPDB or {}; db=ClanAODDKPDB
     for k,v in pairs(defaults) do if db[k]==nil then db[k]=v end end
@@ -937,31 +1092,7 @@ listener:SetScript("OnEvent",function(_,event,arg1,arg2,_,sender)
     if GuildRoster then GuildRoster() end
     Send("HELLO\t"..VERSION.."\t"..(db.revision or 0))
   elseif event=="GUILD_ROSTER_UPDATE" and db then ImportGuildRoster()
-  elseif event=="CHAT_MSG_ADDON" and arg1==PREFIX and db then
-    if sender and CapName(sender)==Me() then return end
-    local parts={} for p in (arg2.."\t"):gmatch("(.-)\t") do parts[#parts+1]=p end
-    local kind=parts[1]
-    if kind=="BID" and activeLoot then activeLoot.bids[parts[2]]={amount=tonumber(parts[3]) or 0,kind=parts[4] or "ms"}; ClanAODDKP_Refresh()
-    elseif kind=="LOOT" then local item=unesc(parts[2] or ""); activeLoot={item=item,bids={}}; Print("Bidding open: "..item)
-    elseif kind=="OP" then ApplyOp(decode(parts[2]),true)
-    elseif kind=="OPC" then local id,i,n,data=parts[2],tonumber(parts[3]),tonumber(parts[4]),parts[5]
-      chunks[id]=chunks[id] or {}; chunks[id][i]=data; local got=0; for _ in pairs(chunks[id]) do got=got+1 end
-      if got>=n then local s=""; for j=1,n do s=s..chunks[id][j] end chunks[id]=nil; ApplyOp(decode(s),true) end
-    elseif kind=="HELLO" then local theirRev=tonumber(parts[3]) or 0
-      if theirRev<(db.revision or 0) and IsOfficer() then
-        -- Replay ops they may have missed (best effort; snapshot for points/config).
-        for _,op in ipairs(db.ops) do if (op.rev or 0)>theirRev then local p=encode(op)
-          if #p<=240 then Send("OP\t"..p) end end end
-        SendSnapshot()
-      elseif theirRev>(db.revision or 0) then Send("REQ\t"..(db.revision or 0)) end
-    elseif kind=="REQ" and IsOfficer() then SendSnapshot()
-    elseif kind=="SNAP" then local sec,rev,i,n,data=parts[2],tonumber(parts[3]) or 0,tonumber(parts[4]),tonumber(parts[5]),parts[6]
-      if rev>=(db.revision or 0) then local key=sec..rev; snapBuf[key]=snapBuf[key] or {}; snapBuf[key][i]=data
-        local got=0; for _ in pairs(snapBuf[key]) do got=got+1 end
-        if got>=n then local s=""; for j=1,n do s=s..snapBuf[key][j] end snapBuf[key]=nil
-          local decoded=decode(s); if type(decoded)=="table" then db[sec]=decoded; db.revision=rev end
-          ClanAODDKP_Refresh() end end
-    end
+  elseif event=="CHAT_MSG_ADDON" and arg1==PREFIX and db then HandleAddonMessage(arg2,channel,sender)
   end
 end)
 SLASH_CLANAODDKP1="/aoddkp"; SLASH_CLANAODDKP2="/aod"; SlashCmdList["CLANAODDKP"]=HandleSlash
